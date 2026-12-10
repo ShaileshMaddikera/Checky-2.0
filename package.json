@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "agent": "cd agent && source .venv/bin/activate && python agent.py dev"
+    "agent": "cd agent && source .venv/bin/activate && python agent.py dev",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "keywords": [],
   "author": "",
