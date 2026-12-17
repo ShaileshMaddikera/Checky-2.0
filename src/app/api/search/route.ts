@@ -1,16 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { searchAmazonProducts, getMockProducts } from '@/lib/brightdata';
 import { searchMoss, cacheProducts } from '@/lib/moss';
+import { checkKeyword } from '@/lib/requestValidation';
 
 export async function POST(req: NextRequest) {
   try {
-    const { keyword } = await req.json();
-
-    if (!keyword || typeof keyword !== 'string' || keyword.trim().length === 0) {
-      return NextResponse.json({ error: 'keyword is required' }, { status: 400 });
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: 'request body must be JSON' }, { status: 400 });
     }
 
-    const query = keyword.trim();
+    const check = checkKeyword((body as { keyword?: unknown } | null)?.keyword);
+    if (!check.ok) {
+      return NextResponse.json({ error: check.error }, { status: 400 });
+    }
+    const query = check.query;
 
     // 1. Moss cache first — instant if previously searched
     const cached = await searchMoss(query);

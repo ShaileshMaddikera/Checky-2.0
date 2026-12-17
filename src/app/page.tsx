@@ -15,7 +15,8 @@ import LiveKitCameraView from '@/components/LiveKitCameraView';
 import { AppState, Product, SearchResult, AgentPayload, ScrapeSourceStatus, GeminiVoiceState } from '@/lib/types';
 
 // Generate a random room name so LiveKit always triggers a fresh agent dispatch on reload
-const ROOM_NAME = `checky-room-${Math.random().toString(36).substring(2, 8)}`;
+// Must match ROOM_PATTERN in src/lib/requestValidation.ts.
+const ROOM_NAME = `checky-room-${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`;
 
 // ── Inner app — must be inside <LiveKitRoom> to use LiveKit hooks ─────────────
 function CheckyApp() {
@@ -342,8 +343,7 @@ export default function HomePage() {
   const liveKitUrl = process.env.NEXT_PUBLIC_LIVEKIT_URL;
 
   useEffect(() => {
-    const identity = `user-${Math.random().toString(36).slice(2, 8)}`;
-    fetch(`/api/token?room=${ROOM_NAME}&identity=${identity}`)
+    fetch(`/api/token?room=${encodeURIComponent(ROOM_NAME)}`)
       .then((r) => r.json())
       .then((d) => {
         if (d.token) setToken(d.token);

@@ -1,12 +1,19 @@
 /**
  * /api/token — issues a LiveKit JWT for the browser participant
  *
- * GET /api/token?room=checky-room&identity=user-abc123
- * Returns: { token: "eyJ..." }
+ * GET /api/token?room=checky-room-ab12cd34
+ * Returns: { token: "eyJ...", room, identity }
+ *
+ * The room must match ROOM_PATTERN and the identity is always chosen by the
+ * server; an `identity` query param is ignored.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { AccessToken } from 'livekit-server-sdk';
+import { checkRoom, newIdentity } from '@/lib/requestValidation';
+
+// Long enough for a shopping trip, short enough that a leaked token expires soon.
+const TOKEN_TTL = '1h';
 
 export async function GET(req: NextRequest) {
   const apiKey = process.env.LIVEKIT_API_KEY;
@@ -20,12 +27,16 @@ export async function GET(req: NextRequest) {
   }
 
   const { searchParams } = new URL(req.url);
-  const room = searchParams.get('room') ?? 'checky-room';
-  const identity = searchParams.get('identity') ?? `user-${Math.random().toString(36).slice(2, 8)}`;
+  const roomCheck = checkRoom(searchParams.get('room'));
+  if (!roomCheck.ok) {
+    return NextResponse.json({ error: roomCheck.error }, { status: 400 });
+  }
+  const room = roomCheck.room;
+  const identity = newIdentity();
 
   const at = new AccessToken(apiKey, apiSecret, {
     identity,
-    ttl: '4h',
+    ttl: TOKEN_TTL,
   });
 
   at.addGrant({
