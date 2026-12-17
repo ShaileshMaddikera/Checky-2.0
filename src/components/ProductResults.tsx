@@ -7,6 +7,8 @@ import { Product, SearchResult } from '@/lib/types';
 interface Props {
   result: SearchResult;
   likedAsins: Set<string>;
+  /** Every saved product, including ones from earlier searches. */
+  savedProducts: Product[];
   excludedAsins: Set<string>;
   onLike: (product: Product) => void;
   onExclude: (product: Product) => void;
@@ -183,7 +185,7 @@ function ProductCard({
   );
 }
 
-export default function ProductResults({ result, likedAsins, excludedAsins, onLike, onExclude, onClose }: Props) {
+export default function ProductResults({ result, likedAsins, savedProducts, excludedAsins, onLike, onExclude, onClose }: Props) {
   const [activeTab, setActiveTab] = useState<'results' | 'liked'>('results');
 
   const visible = result.products.filter(
@@ -370,16 +372,14 @@ export default function ProductResults({ result, likedAsins, excludedAsins, onLi
 
           {activeTab === 'liked' && (
             <div>
-              {likedAsins.size === 0 ? (
+              {savedProducts.length === 0 ? (
                 <div className="text-center py-10" style={{ color: 'var(--text-tertiary)' }}>
                   <div className="text-2xl mb-2">♡</div>
                   <div className="text-[12px]">No saved items yet</div>
                 </div>
               ) : (
                 <div className="flex gap-3 flex-wrap">
-                  {result.products
-                    .filter((p) => likedAsins.has(p.asin ?? p.url))
-                    .map((p) => (
+                  {savedProducts.map((p) => (
                       <ProductCard
                         key={p.asin ?? p.url}
                         product={p}
