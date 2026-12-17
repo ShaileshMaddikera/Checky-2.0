@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useMemo } from 'react';
 import {
   LiveKitRoom,
   RoomAudioRenderer,
@@ -13,6 +13,7 @@ import ProductResults from '@/components/ProductResults';
 import VoiceOrb from '@/components/VoiceOrb';
 import LiveKitCameraView from '@/components/LiveKitCameraView';
 import { AppState, Product, SearchResult, AgentPayload, ScrapeSourceStatus, GeminiVoiceState } from '@/lib/types';
+import { SAVED_STORAGE_KEY, parseSaved, productKey, savedKeys, serializeSaved, toggleSaved } from '@/lib/savedItems';
 
 // Generate a random room name so LiveKit always triggers a fresh agent dispatch on reload
 // Must match ROOM_PATTERN in src/lib/requestValidation.ts.
@@ -23,7 +24,10 @@ function CheckyApp() {
   const [appState, setAppState] = useState<AppState>('listening');
   const [cameraReady, setCameraReady] = useState(false);
   const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
-  const [likedAsins, setLikedAsins] = useState<Set<string>>(new Set());
+  // Saved products persist across searches and reloads (localStorage).
+  const [savedProducts, setSavedProducts] = useState<Product[]>([]);
+  const [savedLoaded, setSavedLoaded] = useState(false);
+  const likedAsins = useMemo(() => savedKeys(savedProducts), [savedProducts]);
   const [excludedAsins, setExcludedAsins] = useState<Set<string>>(new Set());
   const [agentConnected, setAgentConnected] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
@@ -112,18 +116,31 @@ function CheckyApp() {
     }
   });
 
+  // Load saved items once on the client (localStorage doesn't exist on the server).
+  useEffect(() => {
+    try {
+      setSavedProducts(parseSaved(window.localStorage.getItem(SAVED_STORAGE_KEY)));
+    } catch {
+      // Storage blocked (private mode, permissions): start empty.
+    }
+    setSavedLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!savedLoaded) return; // don't overwrite storage before the first load
+    try {
+      window.localStorage.setItem(SAVED_STORAGE_KEY, serializeSaved(savedProducts));
+    } catch {
+      // Quota or blocked storage: keep working in memory.
+    }
+  }, [savedProducts, savedLoaded]);
+
   function handleLike(product: Product) {
-    const key = product.asin ?? product.url;
-    setLikedAsins((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+    setSavedProducts((prev) => toggleSaved(prev, product));
   }
 
   function handleExclude(product: Product) {
-    const key = product.asin ?? product.url;
+    const key = productKey(product);
     setExcludedAsins((prev) => new Set([...prev, key]));
   }
 
@@ -325,6 +342,7 @@ function CheckyApp() {
           <ProductResults
             result={searchResult}
             likedAsins={likedAsins}
+            savedProducts={savedProducts}
             excludedAsins={excludedAsins}
             onLike={handleLike}
             onExclude={handleExclude}
