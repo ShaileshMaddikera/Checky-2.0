@@ -3,6 +3,7 @@ import { searchAmazonProducts, getMockProducts } from '@/lib/brightdata';
 import { searchMoss, cacheProducts } from '@/lib/moss';
 import { checkKeyword } from '@/lib/requestValidation';
 import { createSearchCoalescer } from '@/lib/searchCoalescer';
+import { clientKey, createRateLimiter } from '@/lib/rateLimit';
 import type { Product } from '@/lib/types';
 
 // One shared Bright Data scrape per query: repeat or concurrent searches join
@@ -19,7 +20,19 @@ const brightData = createSearchCoalescer<Product>(async (query) => {
   return products;
 });
 
+// 30 searches a minute per client is plenty for a person shopping, and stops
+// one client from starting dozens of paid scrapes.
+const searchLimiter = createRateLimiter({ limit: 30, windowMs: 60_000 });
+
 export async function POST(req: NextRequest) {
+  const limited = searchLimiter.check(clientKey(req.headers));
+  if (!limited.ok) {
+    return NextResponse.json(
+      { error: 'Too many searches. Try again shortly.' },
+      { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } }
+    );
+  }
+
   try {
     let body: unknown;
     try {
