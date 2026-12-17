@@ -2,6 +2,22 @@ import { NextRequest, NextResponse } from 'next/server';
 import { searchAmazonProducts, getMockProducts } from '@/lib/brightdata';
 import { searchMoss, cacheProducts } from '@/lib/moss';
 import { checkKeyword } from '@/lib/requestValidation';
+import { createSearchCoalescer } from '@/lib/searchCoalescer';
+import type { Product } from '@/lib/types';
+
+// One shared Bright Data scrape per query: repeat or concurrent searches join
+// the running one instead of paying for another snapshot. Lives for the life
+// of this server instance; Moss stays the durable cache.
+const brightData = createSearchCoalescer<Product>(async (query) => {
+  const products = await searchAmazonProducts(query);
+  // Cache results in Moss once they arrive (fire-and-forget)
+  if (products.length > 0) {
+    cacheProducts(products).catch((e) =>
+      console.warn('[search] moss cache write failed:', e)
+    );
+  }
+  return products;
+});
 
 export async function POST(req: NextRequest) {
   try {
@@ -27,14 +43,13 @@ export async function POST(req: NextRequest) {
 
     // 2. Bright Data (async — snapshot takes 30-120s to complete)
     //    Race: real data vs 25s timeout
-    const realSearch = searchAmazonProducts(query).then((products) => {
-      // Cache results in Moss once they arrive (fire-and-forget)
-      if (products.length > 0) {
-        cacheProducts(products).catch((e) =>
-          console.warn('[search] moss cache write failed:', e)
-        );
-      }
-      return products;
+    if (brightData.isPending(query)) {
+      console.log(`[search] joining running Bright Data scrape for "${query}"`);
+    }
+    // A failed scrape counts as empty here, so the mock fallback still runs.
+    const realSearch = brightData.get(query).catch((e) => {
+      console.warn('[search] Bright Data failed:', e);
+      return [] as Product[];
     });
 
     const timeout = new Promise<null>((resolve) =>
